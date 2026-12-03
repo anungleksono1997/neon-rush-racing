@@ -7,7 +7,7 @@
 import { BEST_KEY, LIVES, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_COIN, EVENT_FINISH, EVENT_HIT, EVENT_LAP, EVENT_NITRO, EVENT_OVER } from './world.js';
-import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
+import { ACTION_CONFIRM, ACTION_MUTE, ACTION_ONE_LIFE, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { centreAt } from './track.js';
@@ -74,13 +74,15 @@ function runGame() {
     status.textContent = message;
   }
 
-  function startGame() {
-    world.reset();
+  function startGame(mode) {
+    world.reset(mode);
     accumulator = 0;
     screen = SCREEN_PLAY;
     audio.unlock();
     audio.click();
-    announce(`Racing. ${LIVES} lives, 5 laps.`);
+    announce(world.state.oneLife
+      ? 'Racing. One life, 5 laps, score times 2.'
+      : `Racing. ${LIVES} lives, 5 laps.`);
   }
 
   function endGame(won) {
@@ -101,7 +103,8 @@ function runGame() {
       audio.setMuted(!audio.isMuted());
       announce(audio.isMuted() ? 'Sound off.' : 'Sound on.');
     }
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
+    if (actions & ACTION_ONE_LIFE && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame('one-life');
+    else if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
     else if (actions & ACTION_RESTART && (screen === SCREEN_OVER || screen === SCREEN_PLAY)) startGame();
     else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;

@@ -2,7 +2,7 @@
 // is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
 // shapes and canvas text for the HUD and the panels; the winding road is drawn as one strip per
 // screen row, so its curves, edges and centre dashes follow the track exactly.
-import { FIELD, FONT, LIVES, PALETTE, PLAYER, PLAYER_Y, PX_PER_UNIT, TOTAL_LAPS } from './config.js';
+import { FIELD, FONT, PALETTE, PLAYER, PLAYER_Y, PX_PER_UNIT, TOTAL_LAPS } from './config.js';
 import { HALF_WIDTH, centreAt, distanceAtRow, nextFinishLine, screenY } from './track.js';
 import { KIND_COIN, KIND_NITRO } from './world.js';
 
@@ -13,6 +13,8 @@ export const SCREEN_OVER = 'over';
 
 const PANEL = { width: 640, top: 110, line: 36, bottom: 76 };
 const STRIP = 6;
+/** Traffic colours, by their hex, so the HUD can name the nearest car. */
+const COLOR_NAMES = { '#ff4757': 'red', '#ffa502': 'orange', '#eccc68': 'yellow', '#a55eea': 'purple', '#ff6b81': 'pink', '#2ed573': 'green' };
 /** Faint stars outside the road, fixed in screen space, scrolling slowly with distance. */
 const STARS = [];
 for (let index = 0; index < 46; index += 1) {
@@ -242,20 +244,61 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** The closest traffic car ahead, as a readable line — or "clear" when none is near. */
+  function nearestThreat(state) {
+    let best = null;
+    let bestAhead = Infinity;
+    for (const car of state.cars) {
+      if (!car.active) continue;
+      const ahead = car.distance - state.distance;
+      if (ahead < -100 || ahead > 900) continue;
+      if (ahead < bestAhead) { bestAhead = ahead; best = car; }
+    }
+    if (best === null) return 'NEAREST: clear';
+    const closing = Math.max(1, state.player.speed - best.speed);
+    const seconds = Math.max(0, bestAhead / closing).toFixed(1);
+    return `NEAREST: ${COLOR_NAMES[best.color] || 'car'} ${seconds} s`;
+  }
+
+  /** True when the road bends sharply in the next stretch ahead. */
+  function sharpBendAhead(state) {
+    const d = state.distance;
+    return Math.abs(centreAt(d + 1000) - centreAt(d)) > 60;
+  }
+
   function drawHud(state) {
-    // Lives, top left: one heart each.
-    for (let index = 0; index < LIVES; index += 1) {
+    // Dark strips behind the HUD rows, drawn before the text, so the numbers
+    // stay readable when a car passes under them (the cover must read at 768x480).
+    context.fillStyle = 'rgba(7, 7, 26, 0.55)';
+    context.fillRect(0, 0, FIELD.width, 96);
+    context.fillRect(0, FIELD.height - 104, FIELD.width, 104);
+    // Lives, top left: one heart each (one heart in ONE LIFE mode).
+    for (let index = 0; index < state.maxLives; index += 1) {
       const color = index < state.lives ? '#ff2d55' : 'rgba(255, 45, 85, 0.25)';
       drawHeart(36 + index * 36, 44, 13, color);
     }
+    // ONE LIFE mode badge, under the hearts.
+    if (state.oneLife) text('ONE LIFE ×2', 36, 84, 20, PALETTE.danger, 'left');
     // Score, top centre.
     text(scoreLabel(state.score), FIELD.width / 2, 52, 34, PALETTE.text, 'center');
+    // Risk chain, under the score: the bonus just earned, or the live combo.
+    if (state.bonusTimer > 0) text(state.bonusText, FIELD.width / 2, 84, 22, PALETTE.coin, 'center');
+    else if (state.combo > 0) text(`x${state.combo} COMBO`, FIELD.width / 2, 84, 22, PALETTE.coin, 'center');
+    // Nitro doubles the distance score while it burns.
+    if (state.nitroActive) text('NITRO ×2', FIELD.width - 36, 84, 20, '#7df9ff', 'right');
     // Lap, top right.
     const lap = Math.min(state.lap, TOTAL_LAPS);
     text(`LAP ${lap}/${TOTAL_LAPS}`, FIELD.width - 36, 52, 34, PALETTE.text, 'right');
     // Speed, bottom centre, with a nitro meter under it.
     const kmh = Math.round(state.player.speed * 0.42);
     text(`${kmh} km/h`, FIELD.width / 2, FIELD.height - 26, 34, state.nitroActive ? '#7df9ff' : PALETTE.text, 'center');
+    // Nearest threat, bottom left: the closest car ahead and how soon it reaches the player.
+    text(nearestThreat(state), 36, FIELD.height - 26, 20, PALETTE.muted, 'left');
+    // A bend ahead at high speed: braking early keeps full steering.
+    const cruise = PLAYER.cruise + PLAYER.cruisePerLap * (state.lap - 1);
+    if (state.player.speed > cruise && sharpBendAhead(state)) {
+      text('BRAKE FOR THE BEND!', FIELD.width / 2, FIELD.height - 112, 20, PALETTE.danger, 'center');
+    }
     const barWidth = 220;
     const barX = FIELD.width / 2 - barWidth / 2;
     const barY = FIELD.height - 16;
@@ -289,13 +332,17 @@ export function createRenderer(canvas) {
     context.shadowBlur = 30;
     text('NEON RUSH', FIELD.width / 2, 130, 84, '#ffffff', 'center');
     context.restore();
-    text('A five-lap neon race through the night city', FIELD.width / 2, 178, 24, PALETTE.muted, 'center');
-    drawPanel([
+    text('A five-lap neon race on the S-CURVE CIRCUIT', FIELD.width / 2, 178, 24, PALETTE.muted, 'center');
+    const titleLines = [
+      { text: '5 LAPS · 6 TRAFFIC COLOURS · 2 MODES · SPEED RISES EVERY LAP', size: 20, color: PALETTE.coin },
       { text: 'Steer with ARROWS or WASD  •  Gas UP, Brake DOWN', size: 20, color: PALETTE.text },
       { text: 'SPACE for NITRO — refill it with the cyan bolts', size: 20, color: PALETTE.text },
       { text: 'Dodge the traffic, grab the coins, cross the line 5 times', size: 20, color: PALETTE.text },
-      { text: `BEST ${best}`, size: 22, color: PALETTE.coin },
-    ], 'PRESS ENTER OR CLICK TO RACE', 215);
+      { text: 'Press 2 for ONE LIFE — 1 life, score ×2', size: 20, color: PALETTE.danger },
+    ];
+    if (state.medals.length > 0) titleLines.push({ text: `MEDALS: ${state.medals.join(' · ')}`, size: 18, color: PALETTE.muted });
+    titleLines.push({ text: `BEST ${best}`, size: 22, color: PALETTE.coin });
+    drawPanel(titleLines, 'PRESS ENTER OR CLICK TO RACE', 215);
   }
 
   function drawPaused() {
@@ -310,13 +357,27 @@ export function createRenderer(canvas) {
     context.fillStyle = 'rgba(7, 7, 26, 0.62)';
     context.fillRect(0, 0, FIELD.width, FIELD.height);
     const won = state.finished;
-    drawPanel([
+    const lines = [
       { text: won ? 'RACE COMPLETE!' : 'GAME OVER', size: 46, color: won ? PALETTE.coin : PALETTE.danger },
       { text: won ? `You finished all ${TOTAL_LAPS} laps!` : 'Out of lives — the traffic wins this time.', size: 20, color: PALETTE.text },
       { text: finalLabel(state.score), size: 30, color: PALETTE.text },
       { text: bestLabel(best), size: 22, color: PALETTE.coin },
       { text: `Laps ${Math.min(state.lap, TOTAL_LAPS)}/${TOTAL_LAPS}  •  Coins ${state.coins}`, size: 20, color: PALETTE.muted },
-    ], 'PRESS R OR CLICK TO RACE AGAIN');
+    ];
+    // Why you died: the last three crashes, named by the car that hit the player.
+    if (!won && state.crashes.length > 0) {
+      lines.push({ text: 'WHY YOU DIED', size: 20, color: PALETTE.danger });
+      const recent = state.crashes.slice(-3).reverse();
+      recent.forEach((crash, index) => {
+        const name = COLOR_NAMES[crash.color] || 'car';
+        const label = index === 0 ? 'LAST CRASH: ' : '';
+        lines.push({ text: `${label}${name} car · LAP ${crash.lap} · ${crash.kmh} km/h`, size: 18, color: PALETTE.text });
+      });
+    }
+    if (state.medals.length > 0) {
+      lines.push({ text: `MEDALS: ${state.medals.join(' · ')}`, size: 18, color: PALETTE.coin });
+    }
+    drawPanel(lines, 'PRESS R OR CLICK TO RACE AGAIN');
   }
 
   function draw(state, screen, best) {

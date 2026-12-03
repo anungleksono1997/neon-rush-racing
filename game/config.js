@@ -66,6 +66,10 @@ export const NITRO = {
 export const SCORE = {
   perUnit: 0.1,
   lapBonus: 500,
+  /** A close pass: +50 times the current near-miss chain. */
+  nearMiss: 50,
+  /** Distance score is multiplied by this while nitro is active. */
+  nitroMult: 2,
 };
 
 /** How many cars and pickups can exist at once; the pools are allocated once, at boot. */

@@ -5,6 +5,8 @@ export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
 export const ACTION_RESTART = 4;
 export const ACTION_MUTE = 8;
+/** Start the ONE LIFE mode from the title or game-over screen. */
+export const ACTION_ONE_LIFE = 16;
 
 const LEFT = new Set(['ArrowLeft', 'KeyA']);
 const RIGHT = new Set(['ArrowRight', 'KeyD']);
@@ -15,6 +17,7 @@ const CONFIRM = new Set(['Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
 const RESTART = new Set(['KeyR']);
 const MUTE = new Set(['KeyM']);
+const ONE_LIFE = new Set(['Digit2']);
 
 export function createInput(target) {
   let left = false;
@@ -34,6 +37,7 @@ export function createInput(target) {
     else if (PAUSE.has(event.code)) { if (!event.repeat) actions |= ACTION_PAUSE; }
     else if (RESTART.has(event.code)) { if (!event.repeat) actions |= ACTION_RESTART; }
     else if (MUTE.has(event.code)) { if (!event.repeat) actions |= ACTION_MUTE; }
+    else if (ONE_LIFE.has(event.code)) { if (!event.repeat) actions |= ACTION_ONE_LIFE; }
     else return;
     event.preventDefault();
   });

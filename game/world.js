@@ -18,6 +18,8 @@ export const EVENT_NITRO = 4;
 export const EVENT_LAP = 8;
 export const EVENT_OVER = 16;
 export const EVENT_FINISH = 32;
+/** A traffic car was passed closely without a hit. */
+export const EVENT_NEAR_MISS = 64;
 
 function overlaps(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + b.height > b.y;
@@ -29,7 +31,7 @@ export function createWorld(random) {
   };
   const cars = [];
   for (let index = 0; index < POOL_SIZE; index += 1) {
-    cars.push({ active: false, kind: KIND_TRAFFIC, distance: 0, x: 0, speed: 0, color: '#ff4757' });
+    cars.push({ active: false, kind: KIND_TRAFFIC, distance: 0, x: 0, speed: 0, color: '#ff4757', counted: false });
   }
   const pickups = [];
   for (let index = 0; index < POOL_SIZE; index += 1) {
@@ -40,21 +42,41 @@ export function createWorld(random) {
     distance: 0, score: 0, coins: 0, lives: LIVES, lap: 1,
     nitro: NITRO.max, nitroActive: false, finished: false, elapsed: 0,
     trafficTimer: 0, coinTimer: 0, nitroTimer: 0,
+    // ONE LIFE mode: one life, but every point counts double.
+    oneLife: false, scoreMult: 1, maxLives: LIVES,
+    // near-miss bonuses pile up on top; the chain resets on a crash.
+    scoreDistance: 0, bonusScore: 0, combo: 0, nearMissTotal: 0,
+    bonusTimer: 0, bonusText: '',
+    // Every crash, remembered for the game-over panel; medals earned this session.
+    crashes: [], medals: [],
   };
 
-  function reset() {
+  function reset(mode) {
     player.x = FIELD.width / 2;
     player.vx = 0;
     player.speed = PLAYER.cruise;
     player.invulnerable = 0;
     player.tilt = 0;
     player.offRoad = false;
-    for (const car of cars) car.active = false;
+    for (const car of cars) { car.active = false; car.counted = false; }
     for (const pickup of pickups) pickup.active = false;
+    // ONE LIFE mode: one life, but every point counts double.
+    state.oneLife = mode === 'one-life';
+    state.scoreMult = state.oneLife ? 2 : 1;
+    state.maxLives = state.oneLife ? 1 : LIVES;
     state.distance = 0;
     state.score = 0;
     state.coins = 0;
-    state.lives = LIVES;
+    state.scoreDistance = 0;
+    state.bonusScore = 0;
+    state.combo = 0;
+    state.nearMissTotal = 0;
+    state.bonusTimer = 0;
+    state.bonusText = '';
+    state.crashes = [];
+    // Medals are session achievements: they survive a reset so the title
+    // screen and the next game over can list what has been earned.
+    state.lives = state.maxLives;
     state.lap = 1;
     state.nitro = NITRO.max;
     state.nitroActive = false;
@@ -68,6 +90,11 @@ export function createWorld(random) {
   function freeCar() {
     for (let index = 0; index < cars.length; index += 1) if (!cars[index].active) return cars[index];
     return null;
+  }
+
+  /** A medal is earned once per session; the same name twice is still one medal. */
+  function awardMedal(name) {
+    if (!state.medals.includes(name)) state.medals.push(name);
   }
 
   function freePickup() {
@@ -122,15 +149,19 @@ export function createWorld(random) {
     if (player.invulnerable > 0) player.invulnerable -= dt;
 
     // Steering: lateral acceleration toward the held direction, with a little lean.
-    player.vx += drive.steer * PLAYER.steerAccel * dt;
+    // Fast in a bend, the car answers less: braking early keeps full steering,
+    // so the corners reward braking before them instead of through them.
+    const cruise = cruiseSpeed();
+    const overCruise = Math.max(0, (player.speed - cruise) / PLAYER.maxBoost);
+    const steerScale = 1 - 0.45 * Math.min(1, overCruise);
+    player.vx += drive.steer * PLAYER.steerAccel * steerScale * dt;
     if (drive.steer === 0) player.vx *= Math.max(0, 1 - 8 * dt);
-    player.vx = Math.max(-PLAYER.maxSteer, Math.min(PLAYER.maxSteer, player.vx));
+    player.vx = Math.max(-PLAYER.maxSteer * steerScale, Math.min(PLAYER.maxSteer * steerScale, player.vx));
     player.x += player.vx * dt;
     player.x = Math.max(40, Math.min(FIELD.width - 40, player.x));
     player.tilt += ((drive.steer * 0.16) - player.tilt) * Math.min(1, 10 * dt);
 
     // Speed: gas, brake, or ease back to the lap's cruise speed.
-    const cruise = cruiseSpeed();
     if (drive.gas) player.speed += PLAYER.accel * dt;
     else if (drive.brake) player.speed -= PLAYER.brake * dt;
     else if (player.speed > cruise) player.speed = Math.max(cruise, player.speed - PLAYER.coast * dt);
@@ -149,15 +180,25 @@ export function createWorld(random) {
     player.speed = Math.max(PLAYER.minSpeed, Math.min(targetTop, player.speed));
 
     state.distance += player.speed * dt;
-    if (!demo) state.score = Math.floor(state.distance * SCORE.perUnit) + state.coins * COIN.points + (state.lap - 1) * SCORE.lapBonus;
+    if (!demo) {
+      // Distance points, doubled while nitro burns; bonuses pile up on top;
+      // the whole total doubles again in ONE LIFE mode.
+      state.scoreDistance += player.speed * dt * SCORE.perUnit * (state.nitroActive ? SCORE.nitroMult : 1);
+      state.score = (Math.floor(state.scoreDistance) + state.coins * COIN.points + (state.lap - 1) * SCORE.lapBonus + state.bonusScore) * state.scoreMult;
+    }
+    if (state.bonusTimer > 0) state.bonusTimer -= dt;
 
     // Lap line crossed: faster cruise, denser traffic, a bonus.
     const lap = lapAt(state.distance);
     if (lap !== state.lap) {
       state.lap = lap;
-      if (!demo) events |= EVENT_LAP;
+      if (!demo) {
+        events |= EVENT_LAP;
+        if (lap === 2) awardMedal('FIRST LAP');
+      }
       if (lap > TOTAL_LAPS) {
         state.finished = true;
+        if (!demo) awardMedal('FINISH');
         events |= EVENT_FINISH;
       }
     }
@@ -186,6 +227,25 @@ export function createWorld(random) {
       car.distance += car.speed * dt;
       car.x = centreAt(car.distance) + (car.x - centreAt(car.distance - car.speed * dt));
       if (car.distance < state.distance - 320) car.active = false;
+      // A car just passed: if it went by close but never touched, that is a
+      // near-miss — the chain grows and pays +50 times the chain. A wide pass
+      // (150 or more) pays nothing, and each car can only count once.
+      if (!car.counted && car.distance < state.distance) {
+        car.counted = true;
+        if (!demo) {
+          const gap = Math.abs(car.x - player.x);
+          if (gap >= PLAYER.width && gap < 150) {
+            state.combo += 1;
+            state.nearMissTotal += 1;
+            const points = SCORE.nearMiss * state.combo;
+            state.bonusScore += points;
+            state.bonusText = `NEAR MISS +${points} ×${state.combo}`;
+            state.bonusTimer = 2.5;
+            events |= EVENT_NEAR_MISS;
+            if (state.nearMissTotal === 3) awardMedal('NEAR-MISS ×3');
+          }
+        }
+      }
     }
     for (const pickup of pickups) {
       if (!pickup.active) continue;
@@ -205,6 +265,7 @@ export function createWorld(random) {
         if (pickup.kind === KIND_COIN) {
           state.coins += 1;
           events |= EVENT_COIN;
+          if (state.coins === 10) awardMedal('10 COINS');
         } else {
           state.nitro = Math.min(NITRO.max, state.nitro + NITRO_PICKUP.refill);
           events |= EVENT_NITRO;
@@ -223,6 +284,10 @@ export function createWorld(random) {
           state.lives -= 1;
           player.speed *= 0.6;
           player.invulnerable = PLAYER.invulnerable;
+          // The chain pays for risk, so a crash pays it back: reset to zero.
+          state.combo = 0;
+          state.bonusTimer = 0;
+          state.crashes.push({ color: car.color, lap: state.lap, kmh: Math.round(player.speed * 0.42) });
           events |= EVENT_HIT;
           if (state.lives <= 0) events |= EVENT_OVER;
           break;
