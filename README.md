@@ -21,12 +21,19 @@ Open `game/index.html` in a desktop browser (or serve `game/` with any static se
 | Space | Nitro boost (refill with the cyan bolts) |
 | Enter / click | Start, or continue after pausing |
 | R | Restart after game over |
+| 2 | ONE LIFE mode — 1 life, score ×2 |
 | P / Esc | Pause |
 | M | Mute |
 
-Score comes from distance, coins (+25 each) and a bonus for every lap finished. The speedometer
-at the bottom shows your speed in km/h and the nitro meter under it; lives are the hearts at
-the top left, the lap counter at the top right.
+Score comes from distance, coins (+25 each) and a bonus for every lap finished — and it
+pays for risk. A near-miss past a traffic car pays +50 times the live chain (shown as
+`xN COMBO` under the score; the chain resets when you crash), and nitro doubles the
+distance score while it burns. Fast in a bend, the car answers less, so braking early
+keeps full steering. The speedometer at the bottom shows your speed in km/h and the nitro
+meter under it; lives are the hearts at the top left, the lap counter at the top right,
+and the nearest car ahead is named at the bottom left with a countdown. Every crash is
+remembered on the game-over panel, next to the medals earned (first lap, 10 coins,
+three near-misses, finishing the race).
 
 ## Files
 

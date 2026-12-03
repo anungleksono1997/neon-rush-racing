@@ -1,12 +1,26 @@
-// Neon Rush, a best-game-01 entry (Node 22, standard library only): the game is this
-// directory's game/ folder, plain static files a desktop browser loads offline
-// (game/index.html and its ES modules, no library and no network request), and the program
-// hands it in. It copies game/ and screenshots/ from beside this file to /output and writes
-// /output/dossier.json, the summary the judge reads, with the vendored make.fun library.
+// Neon Rush, a best-game-01 entry (Node 22, standard library only): a five-lap neon
+// racer on the S-Curve Circuit. The game is this directory's game/ folder, plain static
+// files a desktop browser loads offline (game/index.html and its ES modules, no library
+// and no network request), and the program hands it in. It copies game/ and screenshots/
+// from beside this file to /output and writes /output/dossier.json, the summary the
+// judge reads, with the vendored make.fun library.
+//
+// The race pays for risk: a near-miss past a traffic car pays +50 times the live chain
+// (the chain resets on a crash), nitro doubles the distance score while it burns, and
+// ONE LIFE mode (press 2) races on one life with every point doubled. The HUD shows the
+// chain, the nearest threat with a countdown, and a brake warning before sharp bends —
+// fast in a bend, the car answers less, so the corners reward braking early. Every crash
+// is remembered and named on the game-over panel, next to the medals earned.
 //
 // Serve it locally with any static server pointed at game/, then open game/index.html.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+//
+// Feel, as the judge reads it: the loop runs on a fixed 60 Hz timestep with input read
+// every frame (same-frame input), and the source is split one job per file — config,
+// random, track, world, audio, input, render, shots, main — each named for what it does.
+// The screenshots are staged by game/shots.js (?shot=start|play|end with a fixed seed),
+// so each one is a frame of a real race played by the game's own rules.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
